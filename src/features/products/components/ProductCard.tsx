@@ -8,12 +8,16 @@ import { MorphAddToCartIcon } from '@/components/ui/morph-icon'
 import { useCartStore } from '@/store/useCartStore'
 import { toast } from 'sonner'
 import { useState } from 'react'
-import { motion, Variants } from 'framer-motion'
-import { QuickViewSheet } from '@/components/products/QuickViewSheet'
+import dynamic from 'next/dynamic'
 import { SmartImage } from '@/components/ui/smart-image'
 import { StorefrontProductSummary } from '@/types/product.type'
 import { formatCurrency, cn } from '@/lib/utils'
 import { ExpiryBadge } from '@/components/products/ExpiryBadge'
+
+const QuickViewSheet = dynamic(
+  () => import('@/components/products/QuickViewSheet').then((m) => m.QuickViewSheet),
+  { ssr: false }
+)
 
 interface ProductCardProps {
   product: StorefrontProductSummary
@@ -21,13 +25,8 @@ interface ProductCardProps {
   priority?: boolean
 }
 
-const itemVariants: Variants = {
-  hidden: { opacity: 0 },
-  show: { opacity: 1, transition: { duration: 0.15, ease: 'easeOut' } }
-}
-
 export function ProductCard({ product, index = 0, priority = false }: ProductCardProps) {
-  const { addItem } = useCartStore()
+  const addItem = useCartStore((state) => state.addItem)
   const [isQuickViewOpen, setIsQuickViewOpen] = useState(false)
   const [isAdded, setIsAdded] = useState(false)
   const stockCount = typeof product.stock === 'number' && !isNaN(product.stock) ? product.stock : 0
@@ -57,7 +56,7 @@ export function ProductCard({ product, index = 0, priority = false }: ProductCar
 
   return (
     <>
-      <motion.div variants={itemVariants} className="h-full">
+      <div className="h-full">
         <Card className="group overflow-hidden rounded-2xl border border-slate-100/80 dark:border-slate-850 shadow-xs bg-white dark:bg-slate-900 transition-all duration-300 hover:shadow-md hover:-translate-y-1 flex flex-col h-full relative z-0 hover:z-10">
           
           {/* Top image link */}
@@ -170,13 +169,15 @@ export function ProductCard({ product, index = 0, priority = false }: ProductCar
             </div>
           </div>
         </Card>
-      </motion.div>
+      </div>
 
-      <QuickViewSheet
-        product={product}
-        isOpen={isQuickViewOpen}
-        onClose={() => setIsQuickViewOpen(false)}
-      />
+      {isQuickViewOpen && (
+        <QuickViewSheet
+          product={product}
+          isOpen={isQuickViewOpen}
+          onClose={() => setIsQuickViewOpen(false)}
+        />
+      )}
     </>
   )
 }

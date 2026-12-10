@@ -1,28 +1,28 @@
 'use client'
 
-import { useEffect } from 'react'
+import { useEffect, useRef } from 'react'
 import { useRouter } from 'next/navigation'
+
+const REFRESH_COOLDOWN_MS = 90_000
 
 export function RefreshOnFocus() {
   const router = useRouter()
+  const lastRefreshRef = useRef<number>(Date.now())
 
   useEffect(() => {
     const onVisibilityChange = () => {
-      if (document.visibilityState === 'visible') {
+      if (document.visibilityState !== 'visible') return
+      const now = Date.now()
+      if (now - lastRefreshRef.current >= REFRESH_COOLDOWN_MS) {
+        lastRefreshRef.current = now
         router.refresh()
       }
     }
 
-    const onFocus = () => {
-      router.refresh()
-    }
-
     document.addEventListener('visibilitychange', onVisibilityChange)
-    window.addEventListener('focus', onFocus)
 
     return () => {
       document.removeEventListener('visibilitychange', onVisibilityChange)
-      window.removeEventListener('focus', onFocus)
     }
   }, [router])
 

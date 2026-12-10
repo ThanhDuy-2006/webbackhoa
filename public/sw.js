@@ -1,13 +1,13 @@
-const CACHE_NAME = 'bach-hoa-cache-v3';
+const CACHE_NAME = 'bach-hoa-cache-v4';
 const ASSETS_TO_CACHE = [
-  '/',
   '/manifest.webmanifest',
+  '/images/product-placeholder.png',
 ];
 
 self.oninstall = (event) => {
   event.waitUntil(
     caches.open(CACHE_NAME).then((cache) => {
-      return cache.addAll(ASSETS_TO_CACHE);
+      return cache.addAll(ASSETS_TO_CACHE).catch(() => {});
     })
   );
   self.skipWaiting();
@@ -32,15 +32,22 @@ self.onfetch = (event) => {
   if (event.request.method !== 'GET') return;
 
   const url = new URL(event.request.url);
+  if (url.origin !== self.location.origin) return;
 
-  // 1. Chỉ cache các file tĩnh (js, css, hình ảnh, fonts)
-  if (url.pathname.startsWith('/_next/static/') || url.pathname.match(/\.(png|jpg|jpeg|svg|gif|webp|woff2?|ico)$/i)) {
-    event.respondWith(
-      caches.match(event.request).then((cachedResponse) => {
-        if (cachedResponse) {
-          return cachedResponse;
-        }
-        return fetch(event.request).then((response) => {
+  const isStaticAsset =
+    url.pathname.startsWith('/_next/static/') ||
+    /\.(png|jpg|jpeg|svg|gif|webp|avif|woff2?|ico)$/i.test(url.pathname);
+
+  // Only cache same-origin static assets; let HTML, API, and dynamic requests bypass SW
+  if (!isStaticAsset) return;
+
+  event.respondWith(
+    caches.match(event.request).then((cachedResponse) => {
+      if (cachedResponse) {
+        return cachedResponse;
+      }
+      return fetch(event.request)
+        .then((response) => {
           if (!response || response.status !== 200 || response.type !== 'basic') {
             return response;
           }
@@ -49,14 +56,8 @@ self.onfetch = (event) => {
             cache.put(event.request, responseToCache);
           });
           return response;
-        });
-      })
-    );
-    return;
-  }
-
-  // 2. Không cache HTML và các request động (API, trang web)
-  // Luôn fetch từ mạng (network-only) để lấy dữ liệu mới nhất
-  // Tránh lỗi hiển thị data cũ (stale cache) trên Mobile / PWA
-  event.respondWith(fetch(event.request));
+        })
+        .catch(() => cachedResponse || Response.error());
+    })
+  );
 };

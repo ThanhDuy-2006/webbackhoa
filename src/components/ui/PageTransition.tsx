@@ -1,17 +1,12 @@
 'use client'
 
-import { motion } from 'framer-motion'
 import { ReactNode } from 'react'
+import { cn } from '@/lib/utils'
 
 export function PageTransition({ children, className }: { children: ReactNode; className?: string }) {
   return (
-    <motion.div
-      initial={{ opacity: 0.85 }}
-      animate={{ opacity: 1 }}
-      transition={{ duration: 0.12, ease: 'easeOut' }}
-      className={className}
-    >
+    <div className={cn('animate-in fade-in duration-150', className)}>
       {children}
-    </motion.div>
+    </div>
   )
 }

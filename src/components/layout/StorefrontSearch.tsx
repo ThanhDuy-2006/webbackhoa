@@ -5,9 +5,8 @@ import { useRouter } from 'next/navigation'
 import { Loader2, ArrowLeft, Flame } from 'lucide-react'
 import { MorphIcon, Search, X } from '@/components/ui/morph-icon'
 import { useDebounce } from '@/hooks/use-debounce'
-import { ProductService } from '@/services/product.service'
+import { searchStorefrontProductsAction, StorefrontSearchSuggestion } from '@/actions/product-public.actions'
 import Link from 'next/link'
-import { motion, AnimatePresence } from 'framer-motion'
 import { SmartImage } from '@/components/ui/smart-image'
 import { formatCurrency } from '@/lib/utils'
 
@@ -16,7 +15,7 @@ export function StorefrontSearch() {
   const [searchTerm, setSearchTerm] = useState('')
   const [isFocused, setIsFocused] = useState(false)
   const [isMobileOpen, setIsMobileOpen] = useState(false)
-  const [suggestions, setSuggestions] = useState<any[]>([])
+  const [suggestions, setSuggestions] = useState<StorefrontSearchSuggestion[]>([])
   const [loading, setLoading] = useState(false)
   
   const debouncedSearch = useDebounce(searchTerm, 300)
@@ -26,25 +25,34 @@ export function StorefrontSearch() {
   const hotSearches = ['Cá hồi Na Uy', 'Thịt bò Úc', 'Táo Envy', 'Trà xanh Ô Long', 'Hạt Macca']
 
   useEffect(() => {
+    let isActive = true
+
     const fetchSuggestions = async () => {
       if (debouncedSearch.trim().length < 2) {
         setSuggestions([])
+        setLoading(false)
         return
       }
       setLoading(true)
       try {
-        const { data } = await ProductService.getStorefrontProducts({
-          search: debouncedSearch,
-        })
-        setSuggestions(data.slice(0, 5))
+        const data = await searchStorefrontProductsAction(debouncedSearch, 5)
+        if (isActive) {
+          setSuggestions(data)
+        }
       } catch (error) {
         console.error('Failed to fetch search suggestions', error)
       } finally {
-        setLoading(false)
+        if (isActive) {
+          setLoading(false)
+        }
       }
     }
 
     fetchSuggestions()
+
+    return () => {
+      isActive = false
+    }
   }, [debouncedSearch])
 
   // Handle clicking outside to close suggestions (desktop)
@@ -181,15 +189,10 @@ export function StorefrontSearch() {
       </button>
 
       {/* Mobile Fullscreen Search Overlay */}
-      <AnimatePresence>
-        {isMobileOpen && (
-          <motion.div
-            initial={{ opacity: 0, y: 10 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: 10 }}
-            transition={{ duration: 0.2 }}
-            className="fixed inset-0 bg-white dark:bg-slate-950 z-[999] flex flex-col md:hidden"
-          >
+      {isMobileOpen && (
+        <div
+          className="fixed inset-0 bg-white dark:bg-slate-950 z-[999] flex flex-col md:hidden animate-in fade-in slide-in-from-bottom-2 duration-150"
+        >
             {/* Overlay Header */}
             <div className="flex items-center gap-3 px-4 py-3 border-b border-slate-100 dark:border-slate-800 pt-[calc(12px+env(safe-area-inset-top))]">
               <button
@@ -292,9 +295,8 @@ export function StorefrontSearch() {
                 </>
               )}
             </div>
-          </motion.div>
-        )}
-      </AnimatePresence>
+          </div>
+      )}
     </>
   )
 }

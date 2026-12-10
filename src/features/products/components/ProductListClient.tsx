@@ -15,18 +15,9 @@ import {
 } from '@/components/ui/select'
 import { Button } from '@/components/ui/button'
 import { PullToRefresh } from '@/components/ui/PullToRefresh'
-import { motion } from 'framer-motion'
 import { StorefrontProductSummary } from '@/types/product.type'
 import { StorefrontCategorySummary } from '@/types/category.type'
 import { getExpiryInfo } from '@/lib/expiry-utils'
-
-const containerVariants = {
-  hidden: { opacity: 0 },
-  show: {
-    opacity: 1,
-    transition: { staggerChildren: 0.05 }
-  }
-}
 
 interface ProductListClientProps {
   initialProducts: StorefrontProductSummary[]
@@ -204,16 +195,11 @@ export function ProductListClient({
             </div>
           ) : (
             <>
-              <motion.div 
-                variants={containerVariants}
-                initial="hidden"
-                animate="show"
-                className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-4 gap-4 lg:gap-6"
-              >
+              <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-4 gap-4 lg:gap-6">
                 {displayedProducts.map((product, idx) => (
                   <ProductCard key={product.id} product={product} index={idx} priority={idx === 0} />
                 ))}
-              </motion.div>
+              </div>
 
               {/* Working Server-Side Pagination Controls */}
               {totalPages > 1 && (

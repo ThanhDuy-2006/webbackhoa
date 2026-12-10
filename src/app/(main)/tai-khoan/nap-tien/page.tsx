@@ -1,5 +1,5 @@
 import { Metadata } from 'next'
-import { createClient } from '@/lib/supabase/server'
+import { getCachedUser } from '@/lib/supabase/cached-auth'
 import { redirect } from 'next/navigation'
 import { TopupRepository } from '@/repositories/topup.repository'
 import { UserTopupForm } from '@/features/profile/components/UserTopupForm'
@@ -12,10 +12,9 @@ export const metadata: Metadata = {
 }
 
 export default async function UserTopupsPage() {
-  const supabase = await createClient()
-  const { data: { user }, error } = await supabase.auth.getUser()
+  const user = await getCachedUser()
 
-  if (error || !user) {
+  if (!user) {
     redirect('/login')
   }
 
@@ -37,11 +36,11 @@ export default async function UserTopupsPage() {
           <TabsTrigger value="lich-su">Yêu cầu nạp tiền</TabsTrigger>
           <TabsTrigger value="bien-dong">Biến động số dư</TabsTrigger>
         </TabsList>
-        
+
         <TabsContent value="nap-tien">
           <UserTopupForm userId={user.id} />
         </TabsContent>
-        
+
         <TabsContent value="lich-su">
           <UserTopupList data={topups} />
         </TabsContent>

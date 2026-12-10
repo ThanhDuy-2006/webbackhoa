@@ -1,5 +1,5 @@
 import { Metadata } from 'next'
-import { createClient } from '@/lib/supabase/server'
+import { getCachedUser } from '@/lib/supabase/cached-auth'
 import { redirect } from 'next/navigation'
 import { OrderRepository } from '@/repositories/order.repository'
 import { UserOrderList } from '@/features/profile/components/UserOrderList'
@@ -17,17 +17,18 @@ interface PageProps {
 }
 
 export default async function UserOrdersPage(props: PageProps) {
-  const supabase = await createClient()
-  const { data: { user }, error } = await supabase.auth.getUser()
+  const [user, searchParams] = await Promise.all([
+    getCachedUser(),
+    props.searchParams,
+  ])
 
-  if (error || !user) {
+  if (!user) {
     redirect('/login')
   }
 
-  const searchParams = await props.searchParams
   const page = Number(searchParams.page) || 1
   const limit = 50 // Increased limit to show more items since we are merging
-  
+
   const filter = {
     userId: user.id,
     status: searchParams.status,
@@ -35,19 +36,19 @@ export default async function UserOrdersPage(props: PageProps) {
     limit,
   }
 
-  const { data: orders, count } = await OrderRepository.getOrders(filter)
-  
-  // Fetch shares to interweave
-  const sharesRes = await getUserRevenueSharesAction()
+  const [{ data: orders, count }, sharesRes] = await Promise.all([
+    OrderRepository.getOrders(filter),
+    getUserRevenueSharesAction(),
+  ])
+
   const shares = sharesRes.success ? (sharesRes.data || []) : []
 
   return (
     <div className="space-y-6">
       <h1 className="text-2xl font-bold text-slate-900">Lịch sử đơn hàng</h1>
       <p className="text-slate-500">Xem và theo dõi các đơn hàng bạn đã đặt mua và các khoản khấu trừ chi phí.</p>
-      
+
       <UserOrderList initialData={orders} total={count} shares={shares} />
     </div>
   )
 }
-

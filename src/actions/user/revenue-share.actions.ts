@@ -2,11 +2,14 @@
 
 import { createClient } from '@/lib/supabase/server'
 import { createAdminClient } from '@/lib/supabase/admin'
+import { getCachedUser } from '@/lib/supabase/cached-auth'
 
 export async function getUserRevenueSharesAction() {
   try {
-    const supabase = await createClient()
-    const { data: { user } } = await supabase.auth.getUser()
+    const [user, supabase] = await Promise.all([
+      getCachedUser(),
+      createClient(),
+    ])
     if (!user) {
       return { success: false, error: 'Chưa đăng nhập' }
     }

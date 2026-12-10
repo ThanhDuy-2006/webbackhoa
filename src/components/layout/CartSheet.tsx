@@ -32,9 +32,10 @@ import Link from 'next/link'
 interface CartSheetProps {
   user?: User | null
   profile?: Record<string, any> | null
+  liveBalance?: number
 }
 
-export function CartSheet({ user, profile }: CartSheetProps) {
+export function CartSheet({ user, profile, liveBalance }: CartSheetProps) {
   const { isOpen, setIsOpen, items, updateQuantity, removeItem, clearCart } = useCartStore()
   const [isSubmitting, setIsSubmitting] = useState(false)
   const [showExtras, setShowExtras] = useState(false)
@@ -46,17 +47,21 @@ export function CartSheet({ user, profile }: CartSheetProps) {
   const [note, setNote] = useState('')
 
   // Wallet balance state
-  const [balance, setBalance] = useState<number>(Number(profile?.balance || 0))
+  const [balance, setBalance] = useState<number>(
+    liveBalance !== undefined ? liveBalance : Number(profile?.balance || 0)
+  )
 
   const router = useRouter()
   const pathname = usePathname()
 
-  // Synchronize profile balance
+  // Synchronize profile balance from parent NavbarClient or profile
   useEffect(() => {
-    if (profile) {
+    if (liveBalance !== undefined) {
+      setBalance(liveBalance)
+    } else if (profile) {
       setBalance(Number(profile.balance || 0))
     }
-  }, [profile])
+  }, [liveBalance, profile])
 
   // Listen to custom wallet-balance-changed events across components
   useEffect(() => {
@@ -68,28 +73,6 @@ export function CartSheet({ user, profile }: CartSheetProps) {
     window.addEventListener('wallet-balance-changed', handleBalanceChanged)
     return () => window.removeEventListener('wallet-balance-changed', handleBalanceChanged)
   }, [])
-
-  // Subscribe to realtime balance updates for the current user
-  useEffect(() => {
-    if (!user) return
-    const supabase = createClient()
-    const channel = supabase
-      .channel(`cart:profiles:${user.id}`)
-      .on(
-        'postgres_changes',
-        { event: 'UPDATE', schema: 'public', table: 'profiles', filter: `id=eq.${user.id}` },
-        (payload) => {
-          if (payload.new && payload.new.balance !== undefined) {
-            setBalance(Number(payload.new.balance))
-          }
-        }
-      )
-      .subscribe()
-
-    return () => {
-      supabase.removeChannel(channel)
-    }
-  }, [user])
 
   // Reset state when sheet opens or route changes
   useEffect(() => {

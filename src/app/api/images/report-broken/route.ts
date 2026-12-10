@@ -1,8 +1,6 @@
 import { NextResponse } from 'next/server';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { ImageService } from '@/lib/images/image-service';
-import { revalidateTag } from 'next/cache';
-import { CACHE_TAGS } from '@/lib/cache-tags';
 
 const rateLimitMap = new Map<string, number>();
 
@@ -21,13 +19,13 @@ export async function POST(request: Request) {
       return NextResponse.json({ success: true, message: 'Already reported recently' });
     }
     rateLimitMap.set(productId, now);
-    
+
     if (rateLimitMap.size > 10000) {
-       rateLimitMap.clear();
+      rateLimitMap.clear();
     }
 
     const supabase = createAdminClient();
-    
+
     const { data: product, error } = await supabase
       .from('products')
       .select('id, name, image_url, image_source, image_retry_count, image_failed_urls, image_last_checked_at')
@@ -56,7 +54,7 @@ export async function POST(request: Request) {
 
     let updateQuery = supabase
       .from('products')
-      .update({ image_status: 'searching' })
+      .update({ image_status: 'invalid' })
       .eq('id', product.id)
       .eq('image_source', 'auto')
       .eq('image_retry_count', originalRetryCount);
@@ -73,20 +71,15 @@ export async function POST(request: Request) {
       return NextResponse.json({ success: true, status: 'stale' });
     }
 
-    await ImageService.markProductAsFailed(product.id, originalImageUrl, originalRetryCount + 1, product.image_failed_urls || [], supabase);
+    await ImageService.markProductAsFailed(
+      product.id,
+      originalImageUrl,
+      originalRetryCount + 1,
+      product.image_failed_urls || [],
+      supabase
+    );
 
-    if (originalRetryCount < 3) {
-      const res = await ImageService.generateProductImage({
-         productName: product.name,
-         productId: product.id,
-         bypassCache: true
-      });
-      if (res.status === 'auto_selected') {
-        revalidateTag(CACHE_TAGS.STOREFRONT_PRODUCTS, 'max');
-      }
-    }
-
-    return NextResponse.json({ success: true });
+    return NextResponse.json({ success: true, status: 'queued_for_cron' });
   } catch (err: unknown) {
     console.error('[Report Broken Image] Error:', err);
     return NextResponse.json({ error: 'Internal Server Error' }, { status: 500 });

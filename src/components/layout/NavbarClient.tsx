@@ -3,7 +3,6 @@
 import { createClient } from '@/lib/supabase/client'
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
-import { motion } from 'framer-motion'
 import { 
   ShoppingCart, 
   User as UserIcon, 
@@ -16,8 +15,7 @@ import {
   Trophy, 
   Store, 
   Camera, 
-  Landmark,
-  Sparkles 
+  Landmark
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import {
@@ -47,7 +45,7 @@ interface NavbarClientProps {
 }
 
 export function NavbarClient({ user, profile }: NavbarClientProps) {
-  const { setIsOpen } = useCartStore()
+  const setIsOpen = useCartStore((state) => state.setIsOpen)
   const cartItems = useCartStore((state) => state.items)
   const cartCount = cartItems.reduce((acc, item) => acc + item.quantity, 0)
   const [isScrolled, setIsScrolled] = useState(false)
@@ -89,7 +87,7 @@ export function NavbarClient({ user, profile }: NavbarClientProps) {
     return () => {
       supabase.removeChannel(channel)
     }
-  }, [user])
+  }, [user?.id])
 
   useEffect(() => {
     const handleScroll = () => {
@@ -154,16 +152,6 @@ export function NavbarClient({ user, profile }: NavbarClientProps) {
               >
                 <Trophy className="w-4 h-4 text-amber-500" /> 
                 Bảng xếp hạng
-              </Link>
-              <Link 
-                href="/don-nha" 
-                className={cn(
-                  "transition-colors hover:text-emerald-600 dark:hover:text-emerald-400 flex items-center gap-1.5",
-                  pathname.startsWith('/don-nha') ? "text-emerald-600 dark:text-emerald-400" : ""
-                )}
-              >
-                <Sparkles className="w-4 h-4 text-teal-500" /> 
-                Lịch dọn nhà
               </Link>
               <Link 
                 href={user ? "/tai-khoan/san-pham-cua-toi/import?scan=true" : "/login"} 
@@ -258,13 +246,6 @@ export function NavbarClient({ user, profile }: NavbarClientProps) {
                   </DropdownMenuItem>
                   
                   <DropdownMenuItem className="rounded-xl cursor-pointer">
-                    <Link href="/don-nha" className="flex w-full items-center text-xs font-medium text-emerald-600 dark:text-emerald-400">
-                      <Sparkles className="mr-2 h-4 w-4 text-emerald-600 dark:text-emerald-400" />
-                      <span>Lịch dọn nhà</span>
-                    </Link>
-                  </DropdownMenuItem>
-                  
-                  <DropdownMenuItem className="rounded-xl cursor-pointer">
                     <Link href="/tai-khoan/don-hang" className="flex w-full items-center text-xs">
                       <ShoppingBag className="w-4 h-4 mr-2 text-slate-500" />
                       <span>Đơn mua của tôi</span>
@@ -315,7 +296,7 @@ export function NavbarClient({ user, profile }: NavbarClientProps) {
             )}
           </div>
         </div>
-        <CartSheet user={user} profile={profile} />
+        <CartSheet user={user} profile={profile} liveBalance={balance} />
       </header>
 
       {/* Mobile Bottom Navigation Bar (5 essential items) */}
@@ -340,10 +321,8 @@ export function NavbarClient({ user, profile }: NavbarClientProps) {
                 const content = (
                   <span className="relative flex flex-col items-center justify-center w-full h-full text-xs font-medium gap-0.5">
                     {isActive && (
-                      <motion.span
-                        layoutId="activeTab"
-                        className="absolute inset-x-1 inset-y-1 bg-emerald-50 dark:bg-emerald-950/40 rounded-xl -z-10"
-                        transition={{ type: 'spring', stiffness: 380, damping: 30 }}
+                      <span
+                        className="absolute inset-x-1 inset-y-1 bg-emerald-50 dark:bg-emerald-950/40 rounded-xl -z-10 transition-opacity duration-200"
                       />
                     )}
                     <div 
@@ -358,13 +337,11 @@ export function NavbarClient({ user, profile }: NavbarClientProps) {
                     >
                       <Icon className="w-5 h-5" />
                       {isCart && cartCount > 0 && (
-                        <motion.span
-                          initial={{ scale: 0 }}
-                          animate={{ scale: 1 }}
-                          className="absolute -top-1 -right-1 bg-red-500 text-white text-[9px] font-bold min-w-[16px] h-4 px-1 rounded-full flex items-center justify-center"
+                        <span
+                          className="absolute -top-1 -right-1 bg-red-500 text-white text-[9px] font-bold min-w-[16px] h-4 px-1 rounded-full flex items-center justify-center transition-transform duration-150"
                         >
                           {cartCount}
-                        </motion.span>
+                        </span>
                       )}
                     </div>
                     <span 

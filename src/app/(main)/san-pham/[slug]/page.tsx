@@ -2,6 +2,7 @@ import { notFound } from 'next/navigation'
 import { ProductService } from '@/services/product.service'
 import { ProductDetailClient } from '@/features/products/components/ProductDetailClient'
 import { createClient } from '@/lib/supabase/server'
+import { getCachedUser } from '@/lib/supabase/cached-auth'
 
 export const revalidate = 60
 
@@ -17,15 +18,15 @@ export default async function ProductDetailPage({
   let isFavorited = false
 
   try {
-    const supabase = await createClient()
-    const [productData, authRes] = await Promise.all([
+    const [productData, cachedUser] = await Promise.all([
       ProductService.getProductBySlug(resolvedParams.slug),
-      supabase.auth.getUser()
+      getCachedUser(),
     ])
     product = productData
-    user = authRes.data.user
+    user = cachedUser
 
     if (user && product) {
+      const supabase = await createClient()
       const { data } = await supabase
         .from('wishlists')
         .select('id')

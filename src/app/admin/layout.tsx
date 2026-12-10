@@ -2,7 +2,7 @@ import Link from 'next/link'
 import { Package, Users, ShoppingBag, LayoutDashboard, Settings, CreditCard, LogOut, Tags, Search, Bell, Calendar, ChevronDown, Ticket, BarChart3, Archive, UserCog, Menu, Percent, Sprout, ExternalLink } from 'lucide-react'
 import { logout } from '@/app/login/actions'
 import { Button } from '@/components/ui/button'
-import { createClient } from '@/lib/supabase/server'
+import { getCachedProfile, getCachedUser } from '@/lib/supabase/cached-auth'
 import { AdminMobileMenu } from '@/components/admin/AdminMobileMenu'
 import { AdminRealtimeListener } from '@/components/admin/AdminRealtimeListener'
 import { AdminSidebarNav } from '@/components/admin/AdminSidebarNav'
@@ -13,13 +13,8 @@ export default async function AdminLayout({
 }: {
   children: React.ReactNode
 }) {
-  const supabase = await createClient()
-  const { data: { user } } = await supabase.auth.getUser()
-  let profile = null
-  if (user) {
-    const { data } = await supabase.from('profiles').select('full_name, avatar_url').eq('id', user.id).single()
-    profile = data
-  }
+  const user = await getCachedUser()
+  const profile = user ? await getCachedProfile(user.id) : null
   
   const fullName = profile?.full_name || 'Quản trị viên'
   const email = user?.email || 'admin@bachhoa.com'

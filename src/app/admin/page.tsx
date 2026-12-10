@@ -24,7 +24,7 @@ import {
 } from 'lucide-react'
 import Link from 'next/link'
 import Image from 'next/image'
-import { createClient } from '@/lib/supabase/server'
+import { getCachedProfile, getCachedUser } from '@/lib/supabase/cached-auth'
 import { Button } from '@/components/ui/button'
 import { formatCurrency } from '@/lib/utils'
 
@@ -37,15 +37,22 @@ const AdminDashboardCharts = dynamic(
 export const revalidate = 0
 
 export default async function AdminDashboardPage() {
-  const supabase = await createClient()
-  const { data: { user } } = await supabase.auth.getUser()
-  const { data: profile } = await supabase.from('profiles').select('full_name').eq('id', user?.id).single()
-  
-  const firstName = profile?.full_name?.split(' ').pop() || 'Admin'
-  const hour = new Date().getHours()
-  const greeting = hour < 12 ? 'Chào buổi sáng' : hour < 18 ? 'Chào buổi chiều' : 'Chào buổi tối'
+  const user = await getCachedUser()
+  const [profile, { stats, recentOrders }] = await Promise.all([
+    user ? getCachedProfile(user.id) : Promise.resolve(null),
+    DashboardService.getDashboardData(),
+  ])
 
-  const { stats, recentOrders } = await DashboardService.getDashboardData()
+  const firstName = profile?.full_name?.split(' ').pop() || 'Admin'
+  const hour =
+    Number(
+      new Intl.DateTimeFormat('en-US', {
+        hour: 'numeric',
+        hour12: false,
+        timeZone: 'Asia/Ho_Chi_Minh',
+      }).format(new Date())
+    ) % 24
+  const greeting = hour < 12 ? 'Chào buổi sáng' : hour < 18 ? 'Chào buổi chiều' : 'Chào buổi tối'
 
   // Get status badge colors
   const getStatusBadge = (status: string) => {

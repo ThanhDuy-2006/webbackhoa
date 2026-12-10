@@ -15,6 +15,17 @@ const getStorefrontProductsCached = unstable_cache(
   }
 )
 
+const getProductBySlugCached = unstable_cache(
+  async (slug: string) => {
+    return await ProductRepository.getProductBySlug(slug)
+  },
+  ['product-by-slug-v1'],
+  {
+    tags: [CACHE_TAGS.STOREFRONT_PRODUCTS],
+    revalidate: 60,
+  }
+)
+
 export const ProductService = {
   async generateUniqueSlug(baseSlug: string, currentProductId?: string): Promise<string> {
     const supabase = createAdminClient()
@@ -124,7 +135,7 @@ export const ProductService = {
   },
 
   async getProductBySlug(slug: string) {
-    return await ProductRepository.getProductBySlug(slug)
+    return await getProductBySlugCached(slug)
   },
 
   async upsertImportProduct(data: ProductFormData, adminId: string): Promise<{ action: 'created' | 'merged'; id: string }> {

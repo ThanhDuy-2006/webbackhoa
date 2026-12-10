@@ -1,5 +1,5 @@
 import { Metadata } from 'next'
-import { createClient } from '@/lib/supabase/server'
+import { getCachedUser } from '@/lib/supabase/cached-auth'
 import { redirect } from 'next/navigation'
 import { UserWalletHistoryList } from '@/features/profile/components/UserWalletHistoryList'
 
@@ -8,10 +8,9 @@ export const metadata: Metadata = {
 }
 
 export default async function UserTransactionHistoryPage() {
-  const supabase = await createClient()
-  const { data: { user }, error } = await supabase.auth.getUser()
+  const user = await getCachedUser()
 
-  if (error || !user) {
+  if (!user) {
     redirect('/login')
   }
 

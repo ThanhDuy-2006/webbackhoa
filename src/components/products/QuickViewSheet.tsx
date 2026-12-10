@@ -20,7 +20,8 @@ interface QuickViewSheetProps {
 }
 
 export function QuickViewSheet({ product, isOpen, onClose }: QuickViewSheetProps) {
-  const { addItem, setIsOpen: setCartOpen } = useCartStore()
+  const addItem = useCartStore((state) => state.addItem)
+  const setCartOpen = useCartStore((state) => state.setIsOpen)
   const [quantity, setQuantity] = useState(1)
   const [currentImageIndex, setCurrentImageIndex] = useState(0)
   const [fullProduct, setFullProduct] = useState<QuickViewProduct | null>(null)

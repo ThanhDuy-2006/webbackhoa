@@ -2,6 +2,46 @@
 
 import { createClient } from '@/lib/supabase/server'
 import { QuickViewProduct } from '@/types/product.type'
+import { ProductService } from '@/services/product.service'
+
+export interface StorefrontSearchSuggestion {
+  id: string
+  name: string
+  slug: string
+  price: number
+  sale_price: number | null
+  image_url: string | null
+}
+
+export async function searchStorefrontProductsAction(
+  search: string,
+  limit: number = 5
+): Promise<StorefrontSearchSuggestion[]> {
+  const trimmed = typeof search === 'string' ? search.trim().slice(0, 100) : ''
+  if (trimmed.length < 2) return []
+
+  const safeLimit = Math.min(10, Math.max(1, Math.floor(Number(limit) || 5)))
+
+  try {
+    const { data } = await ProductService.getStorefrontProducts({
+      search: trimmed,
+      page: 1,
+      pageSize: safeLimit,
+    })
+
+    return (data || []).map((p: any) => ({
+      id: p.id,
+      name: p.name,
+      slug: p.slug,
+      price: Number(p.price),
+      sale_price: p.sale_price != null ? Number(p.sale_price) : null,
+      image_url: p.image_url || null,
+    }))
+  } catch (err) {
+    console.error('[searchStorefrontProductsAction] Error:', err)
+    return []
+  }
+}
 
 export async function getProductQuickViewAction(id: string): Promise<QuickViewProduct | null> {
   if (!id || typeof id !== 'string') return null

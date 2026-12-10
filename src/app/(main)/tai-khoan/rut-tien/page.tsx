@@ -1,5 +1,5 @@
 import { Metadata } from 'next'
-import { createClient } from '@/lib/supabase/server'
+import { getCachedProfile, getCachedUser } from '@/lib/supabase/cached-auth'
 import { redirect } from 'next/navigation'
 import Link from 'next/link'
 import { WithdrawalRepository } from '@/repositories/withdrawal.repository'
@@ -7,7 +7,7 @@ import { UserWithdrawalForm } from '@/features/profile/components/UserWithdrawal
 import { UserWithdrawalList } from '@/features/profile/components/UserWithdrawalList'
 import { UserWalletHistoryList } from '@/features/profile/components/UserWalletHistoryList'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
-import { ArrowLeft, Wallet, ArrowUpRight } from 'lucide-react'
+import { ArrowUpRight } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { formatCurrency } from '@/lib/utils'
 
@@ -17,25 +17,21 @@ export const metadata: Metadata = {
 }
 
 export default async function UserWithdrawalPage() {
-  const supabase = await createClient()
-  const { data: { user }, error } = await supabase.auth.getUser()
+  const user = await getCachedUser()
 
-  if (error || !user) {
+  if (!user) {
     redirect('/login')
   }
 
-  const { data: profile } = await supabase
-    .from('profiles')
-    .select('balance, full_name, email')
-    .eq('id', user.id)
-    .single()
+  const [profile, withdrawals] = await Promise.all([
+    getCachedProfile(user.id),
+    WithdrawalRepository.getUserWithdrawals(user.id, 50),
+  ])
 
-  const withdrawals = await WithdrawalRepository.getUserWithdrawals(user.id, 50)
   const balance = Number(profile?.balance || 0)
   const pendingWithdrawalAmount = withdrawals
     .filter(w => w.status === 'pending')
     .reduce((sum, w) => sum + Number(w.amount), 0)
-  const totalAssets = balance + pendingWithdrawalAmount
 
   return (
     <div className="space-y-6">
