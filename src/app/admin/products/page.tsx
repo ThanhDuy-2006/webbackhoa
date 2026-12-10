@@ -23,7 +23,11 @@ export default async function AdminProductsPage({
   const [{ data: products, count }, { data: categories }, { data: users }] = await Promise.all([
     ProductService.getPaginatedProducts(page, limit, search, categoryId || undefined),
     CategoryService.getPaginatedCategories(1, 1000, ''), // Fetch all categories
-    supabase.from('profiles').select('id, full_name, email').order('full_name', { ascending: true })
+    supabase
+      .from('profiles')
+      .select('id, full_name, email')
+      .not('email', 'ilike', '%@deleted.local')
+      .order('full_name', { ascending: true })
   ])
 
   return (

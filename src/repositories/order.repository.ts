@@ -66,6 +66,26 @@ export const OrderRepository = {
 
   async updateOrderStatus(id: string, status: string) {
     const supabase = await createClient()
+
+    if (status === 'cancelled' || status === 'refunded') {
+      const { data: rpcRes, error: rpcError } = await supabase.rpc('cancel_and_refund_order', {
+        p_order_id: id,
+        p_new_status: status,
+      })
+
+      if (rpcError) {
+        console.error('Lỗi khi chạy RPC hoàn/hủy đơn hàng:', rpcError)
+        return { success: false, error: rpcError.message }
+      }
+
+      if (rpcRes && rpcRes.success === false) {
+        return { success: false, error: rpcRes.error || 'Không thể hủy hoặc hoàn tiền đơn hàng' }
+      }
+
+      const updated = await this.getOrderById(id)
+      return { success: true, data: updated as Order }
+    }
+
     const { data, error } = await supabase
       .from('orders')
       .update({ status, updated_at: new Date().toISOString() })
@@ -78,20 +98,13 @@ export const OrderRepository = {
       return { success: false, error: error.message }
     }
 
-    // Trigger Revenue Sharing RPC transactions on status change
+    // Trigger Revenue Sharing RPC transactions on completion
     if (status === 'completed') {
       const { data: rpcRes, error: rpcError } = await supabase.rpc('process_order_revenue_sharing', { p_order_id: id })
       if (rpcError) {
         console.error('Lỗi khi chạy RPC chia tiền sản phẩm:', rpcError)
-      } else {
-        console.log('Kết quả chia tiền sản phẩm:', rpcRes)
-      }
-    } else if (status === 'refunded' || status === 'cancelled') {
-      const { data: rpcRes, error: rpcError } = await supabase.rpc('reverse_order_revenue_sharing', { p_order_id: id })
-      if (rpcError) {
-        console.error('Lỗi khi chạy RPC đảo ngược tiền chia sản phẩm:', rpcError)
-      } else {
-        console.log('Kết quả đảo ngược tiền chia sản phẩm:', rpcRes)
+      } else if (rpcRes && rpcRes.success === false) {
+        console.error('Lỗi chia tiền sản phẩm:', rpcRes.error)
       }
     }
 

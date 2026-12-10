@@ -2,7 +2,8 @@
 
 import { createAdminClient } from '@/lib/supabase/admin'
 import { createClient } from '@/lib/supabase/server'
-import { revalidatePath } from 'next/cache'
+import { revalidatePath, revalidateTag } from 'next/cache'
+import { CACHE_TAGS } from '@/lib/cache-tags'
 
 // Helper to verify user permissions and return role level
 async function verifyUserRole() {
@@ -119,6 +120,16 @@ export async function saveRevenueRuleAction(data: {
     const userIds = data.recipients.map(r => r.user_id)
     if (new Set(userIds).size !== userIds.length) {
       return { success: false, error: 'Một người nhận không thể xuất hiện nhiều lần trong cùng một luật' }
+    }
+
+    // Reject deleted accounts
+    const { data: deletedRecipients } = await supabase
+      .from('profiles')
+      .select('id')
+      .in('id', userIds)
+      .ilike('email', '%@deleted.local')
+    if (deletedRecipients && deletedRecipients.length > 0) {
+      return { success: false, error: 'Không thể chọn tài khoản đã xóa làm người nhận chia tiền' }
     }
 
     // Method validations
@@ -263,6 +274,8 @@ export async function saveRevenueRuleAction(data: {
       }
     })
 
+    revalidateTag(CACHE_TAGS.STOREFRONT_PRODUCTS, 'max')
+    revalidatePath('/')
     revalidatePath('/admin/revenue-share')
     return { success: true, ruleId }
   } catch (error: any) {
@@ -294,6 +307,8 @@ export async function submitRuleForApprovalAction(id: string) {
       }
     })
 
+    revalidateTag(CACHE_TAGS.STOREFRONT_PRODUCTS, 'max')
+    revalidatePath('/')
     revalidatePath('/admin/revenue-share')
     return { success: true }
   } catch (error: any) {
@@ -330,6 +345,8 @@ export async function approveRevenueRuleAction(id: string) {
       }
     })
 
+    revalidateTag(CACHE_TAGS.STOREFRONT_PRODUCTS, 'max')
+    revalidatePath('/')
     revalidatePath('/admin/revenue-share')
     return { success: true }
   } catch (error: any) {
@@ -431,6 +448,8 @@ export async function copyRevenueRuleAction(sourceRuleId: string, data: {
       }
     })
 
+    revalidateTag(CACHE_TAGS.STOREFRONT_PRODUCTS, 'max')
+    revalidatePath('/')
     revalidatePath('/admin/revenue-share')
     return { success: true, ruleId: newRule.id }
   } catch (error: any) {
@@ -467,6 +486,8 @@ export async function deleteRevenueRuleAction(id: string) {
       }
     })
 
+    revalidateTag(CACHE_TAGS.STOREFRONT_PRODUCTS, 'max')
+    revalidatePath('/')
     revalidatePath('/admin/revenue-share')
     return { success: true }
   } catch (error: any) {
@@ -620,6 +641,8 @@ export async function rollbackRevenueShareAction(shareId: string) {
     if (error) throw error
     if (res && res.success === false) throw new Error(res.error || 'Lỗi đảo ngược giao dịch')
 
+    revalidateTag(CACHE_TAGS.STOREFRONT_PRODUCTS, 'max')
+    revalidatePath('/')
     revalidatePath('/admin/revenue-share')
     return { success: true }
   } catch (error: any) {
@@ -781,6 +804,8 @@ export async function retryOrderRevenueSharingAction(orderId: string) {
       }
     })
 
+    revalidateTag(CACHE_TAGS.STOREFRONT_PRODUCTS, 'max')
+    revalidatePath('/')
     revalidatePath('/admin/revenue-share')
     return { success: true, details: res }
   } catch (error: any) {
@@ -805,256 +830,88 @@ export async function executeDirectCostSplitAction(data: {
   }[]
 }) {
   try {
-    const { user: admin, profile: adminProfile } = await verifyUserRole()
+    const { profile: adminProfile } = await verifyUserRole()
     checkRevenueManager(adminProfile.revenue_role)
-    const supabase = createAdminClient()
 
     if (!data.products || data.products.length === 0) {
       throw new Error('Vui lòng chọn ít nhất một sản phẩm')
     }
 
-    // 1. Calculate total net amount, build product summary and map product sellers
+    if (!data.recipients || data.recipients.length === 0) {
+      throw new Error('Vui lòng chọn ít nhất một người nhận')
+    }
+
+    const recipientIds = data.recipients.map(r => r.user_id).filter(Boolean)
+    if (recipientIds.length !== data.recipients.length || new Set(recipientIds).size !== recipientIds.length) {
+      throw new Error('Danh sách người nhận không hợp lệ hoặc bị trùng lặp')
+    }
+
     let totalNetAmount = 0
-    const productNamesList: string[] = []
-    const sellerNetMap: Record<string, number> = {}
-    const sellerProductNamesMap: Record<string, string[]> = {}
-
     for (const p of data.products) {
-      const net = Math.max(0, (p.amount * p.quantity) - p.discount)
-      totalNetAmount += net
-
-      // Lookup product/variant name and seller_id for snapshotting
-      let productName = 'Sản phẩm trực tiếp'
-      let seller_id: string | null = null
-      
-      if (p.variant_id) {
-        const { data: v } = await supabase
-          .from('product_variants')
-          .select('name, product_id')
-          .eq('id', p.variant_id)
-          .single()
-
-        if (v) {
-          const { data: prod } = await supabase
-            .from('products')
-            .select('name, seller_id')
-            .eq('id', v.product_id)
-            .single()
-
-          productName = prod ? `${prod.name} (${v.name})` : v.name
-          if (prod?.seller_id) seller_id = prod.seller_id
-        }
-      } else if (p.product_id) {
-        const { data: prod } = await supabase
-          .from('products')
-          .select('name, seller_id')
-          .eq('id', p.product_id)
-          .single()
-
-        if (prod) {
-          productName = prod.name
-          if (prod.seller_id) seller_id = prod.seller_id
-        }
+      if (!p.quantity || p.quantity <= 0) {
+        throw new Error('Số lượng sản phẩm chia tiền phải lớn hơn 0')
       }
+      if (p.amount < 0 || p.discount < 0) {
+        throw new Error('Giá hoặc giảm giá không hợp lệ')
+      }
+      totalNetAmount += Math.max(0, Math.round(p.amount * p.quantity - p.discount))
+    }
 
-      const itemDesc = `${productName} (SL: ${p.quantity})`
-      productNamesList.push(itemDesc)
+    if (totalNetAmount <= 0) {
+      throw new Error('Tổng số tiền cần chia phải lớn hơn 0')
+    }
 
-      if (seller_id) {
-        sellerNetMap[seller_id] = (sellerNetMap[seller_id] || 0) + net
-        if (!sellerProductNamesMap[seller_id]) {
-          sellerProductNamesMap[seller_id] = []
-        }
-        sellerProductNamesMap[seller_id].push(itemDesc)
+    if (data.sharing_method === 'percentage') {
+      const totalPct = data.recipients.reduce((sum, r) => sum + Number(r.percentage || 0), 0)
+      if (Math.abs(totalPct - 100) > 0.01) {
+        throw new Error('Tổng tỷ lệ phần trăm phải bằng đúng 100%')
+      }
+      if (data.recipients.some(r => Number(r.percentage || 0) <= 0)) {
+        throw new Error('Tỷ lệ phần trăm của mỗi người nhận phải lớn hơn 0')
+      }
+    } else if (data.sharing_method === 'fixed') {
+      if (data.recipients.some(r => Number(r.fixed_amount || 0) <= 0)) {
+        throw new Error('Số tiền cố định của mỗi người nhận phải lớn hơn 0')
+      }
+      const totalFixed = data.recipients.reduce((sum, r) => sum + Math.round(Number(r.fixed_amount || 0)), 0)
+      if (totalFixed > totalNetAmount) {
+        throw new Error(`Tổng số tiền cố định (${totalFixed.toLocaleString('vi-VN')}đ) vượt quá tổng tiền sản phẩm (${totalNetAmount.toLocaleString('vi-VN')}đ)`)
       }
     }
 
-    totalNetAmount = Math.round(totalNetAmount)
-    const combinedProductNames = productNamesList.join(', ')
-    const recipientCount = data.recipients.length
-    if (recipientCount === 0) throw new Error('Vui lòng chọn ít nhất một người nhận')
-
-    // 2. Process each recipient and deduct cost share
-    let totalDeducted = 0
-    for (const r of data.recipients) {
-      let shareAmount = 0
-      if (data.sharing_method === 'equal') {
-        shareAmount = totalNetAmount / recipientCount
-      } else if (data.sharing_method === 'percentage') {
-        shareAmount = totalNetAmount * ((r.percentage || 0) / 100)
-      } else if (data.sharing_method === 'fixed') {
-        shareAmount = r.fixed_amount || 0
-      }
-
-      shareAmount = Math.round(shareAmount)
-      if (shareAmount <= 0) continue
-      
-      totalDeducted += shareAmount
-
-      // Lock recipient wallet balance
-      const { data: profile } = await supabase
-        .from('profiles')
-        .select('balance, full_name, email')
-        .eq('id', r.user_id)
-        .single()
-
-      const currentBalance = Math.round(profile ? (profile.balance || 0) : 0)
-      const recipientName = profile ? (profile.full_name || profile.email) : 'Thành viên'
-      const newBalance = currentBalance - shareAmount
-
-      // Deduct wallet balance
-      const { error: wError } = await supabase
-        .from('profiles')
-        .update({ balance: newBalance })
-        .eq('id', r.user_id)
-
-      if (wError) throw wError
-
-      // Insert wallet transaction (negative amount for expense deduction)
-      const { data: tx, error: txError } = await supabase
-        .from('wallet_transactions')
-        .insert({
-          user_id: r.user_id,
-          type: 'revenue_share',
-          amount: -shareAmount,
-          balance_before: currentBalance,
-          balance_after: newBalance,
-          note: `Trừ tiền chia sẻ chi phí: ${combinedProductNames} (Tổng trừ: -${shareAmount.toLocaleString('vi-VN')}đ)`
-        })
-        .select()
-        .single()
-
-      if (txError) throw txError
-
-      // Insert product_revenue_shares record (status: 'completed', negative amount)
-      const { error: shareError } = await supabase
-        .from('product_revenue_shares')
-        .insert({
-          recipient_id: r.user_id,
-          amount: -shareAmount,
-          percentage: data.sharing_method === 'percentage' ? r.percentage : (data.sharing_method === 'equal' ? Math.round(100.0 / recipientCount) : null),
-          status: 'completed',
-          wallet_transaction_id: tx.id,
-          order_code_snapshot: 'MANUAL',
-          product_name_snapshot: combinedProductNames,
-          admin_name_snapshot: adminProfile.full_name || admin.email,
-          recipient_name_snapshot: recipientName
-        })
-
-      if (shareError) throw shareError
-
-      // Send notification
-      await supabase.from('notifications').insert({
-        user_id: r.user_id,
-        title: 'Chia sẻ chi phí sản phẩm',
-        message: `Tài khoản bị khấu trừ chi phí ${combinedProductNames}: -${shareAmount.toLocaleString('vi-VN')}đ`,
-        type: 'revenue_share',
-        link: '/tai-khoan/chia-tien'
-      })
+    const adminClient = createAdminClient()
+    const { data: deletedRecipients } = await adminClient
+      .from('profiles')
+      .select('id')
+      .in('id', recipientIds)
+      .ilike('email', '%@deleted.local')
+    if (deletedRecipients && deletedRecipients.length > 0) {
+      throw new Error('Không thể khấu trừ hoặc chia tiền cho tài khoản đã xóa')
     }
 
-    // 3. Credit the sellers who posted/own the products
-    if (totalDeducted > 0 && totalNetAmount > 0) {
-      for (const [seller_id, net] of Object.entries(sellerNetMap)) {
-        if (net <= 0) continue
-        const sellerShare = Math.round(totalDeducted * (net / totalNetAmount))
-        if (sellerShare <= 0) continue
-
-        const { data: sellerProfile } = await supabase
-          .from('profiles')
-          .select('balance, full_name, email')
-          .eq('id', seller_id)
-          .single()
-
-        if (!sellerProfile) continue
-
-        const currentBalance = Math.round(sellerProfile.balance || 0)
-        const newBalance = currentBalance + sellerShare
-        const sellerName = sellerProfile.full_name || sellerProfile.email || 'Người bán'
-        const sellerProducts = (sellerProductNamesMap[seller_id] || []).join(', ') || combinedProductNames
-
-        // Credit seller wallet balance
-        const { error: wError } = await supabase
-          .from('profiles')
-          .update({ balance: newBalance })
-          .eq('id', seller_id)
-
-        if (wError) throw wError
-
-        // Insert wallet transaction for seller
-        const { data: sellerTx, error: txError } = await supabase
-          .from('wallet_transactions')
-          .insert({
-            user_id: seller_id,
-            type: 'revenue_share',
-            amount: sellerShare,
-            balance_before: currentBalance,
-            balance_after: newBalance,
-            note: `Nhận tiền bán/chia sẻ sản phẩm: ${sellerProducts} (+${sellerShare.toLocaleString('vi-VN')}đ)`
-          })
-          .select()
-          .single()
-
-        if (txError) throw txError
-
-        // Insert product_revenue_shares record for seller payout
-        const { error: shareError } = await supabase
-          .from('product_revenue_shares')
-          .insert({
-            recipient_id: seller_id,
-            amount: sellerShare,
-            percentage: null,
-            status: 'completed',
-            wallet_transaction_id: sellerTx ? sellerTx.id : null,
-            order_code_snapshot: 'MANUAL',
-            product_name_snapshot: `[Doanh thu người bán] ${sellerProducts}`,
-            admin_name_snapshot: adminProfile.full_name || admin.email,
-            recipient_name_snapshot: `${sellerName} (Người bán)`
-          })
-
-        if (shareError) throw shareError
-
-        // Send notification to seller
-        await supabase.from('notifications').insert({
-          user_id: seller_id,
-          title: 'Nhận tiền bán sản phẩm',
-          message: `Bạn được cộng +${sellerShare.toLocaleString('vi-VN')}đ từ việc chia tiền sản phẩm: ${sellerProducts}`,
-          type: 'revenue_share',
-          link: '/tai-khoan/lich-su-giao-dich'
-        })
-      }
-    }
-
-    // 4. Deduct product / variant stock quantity
-    for (const p of data.products) {
-      if (p.variant_id) {
-        const { data: v } = await supabase.from('product_variants').select('stock').eq('id', p.variant_id).single()
-        if (v) {
-          const newStock = Math.max(0, (v.stock || 0) - p.quantity)
-          await supabase.from('product_variants').update({ stock: newStock }).eq('id', p.variant_id)
-        }
-      } else if (p.product_id) {
-        const { data: prod } = await supabase.from('products').select('stock').eq('id', p.product_id).single()
-        if (prod) {
-          const newStock = Math.max(0, (prod.stock || 0) - p.quantity)
-          await supabase.from('products').update({ stock: newStock }).eq('id', p.product_id)
-        }
-      }
-    }
-
-    // 5. Insert public activity log
-    await supabase.from('revenue_share_activities').insert({
-      admin_name: adminProfile.full_name || admin.email,
-      product_name: combinedProductNames,
-      recipients_count: recipientCount,
-      total_amount: totalDeducted,
-      description: `Admin ${adminProfile.full_name || admin.email} đã phân chia trực tiếp chi phí ${combinedProductNames} cho ${recipientCount} người. Tổng khấu trừ: -${totalDeducted.toLocaleString('vi-VN')}đ.`
+    const userClient = await createClient()
+    const { data: rpcRes, error: rpcError } = await userClient.rpc('execute_direct_cost_split', {
+      p_products: data.products,
+      p_sharing_method: data.sharing_method,
+      p_recipients: data.recipients,
     })
 
+    if (rpcError) {
+      throw new Error(rpcError.message || 'Lỗi khi xử lý chia tiền trực tiếp')
+    }
+
+    if (!rpcRes || rpcRes.success === false) {
+      throw new Error(rpcRes?.error || 'Không thể thực hiện chia tiền trực tiếp')
+    }
+
+    revalidateTag(CACHE_TAGS.STOREFRONT_PRODUCTS, 'max')
+    revalidatePath('/')
     revalidatePath('/admin/revenue-share')
     revalidatePath('/admin/products')
-    revalidatePath('/products')
-    return { success: true }
+    revalidatePath('/tai-khoan')
+    revalidatePath('/tai-khoan/chia-tien')
+    revalidatePath('/tai-khoan/lich-su-giao-dich')
+    return { success: true, batchId: rpcRes.batch_id }
   } catch (error: any) {
     console.error('Lỗi khi chia tiền trực tiếp:', error)
     return { success: false, error: error.message || 'Có lỗi xảy ra' }

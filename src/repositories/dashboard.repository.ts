@@ -62,7 +62,11 @@ export const DashboardRepository = {
         pendingWithdrawalsRes,
       ] = await Promise.all([
         supabase.from('orders').select('status, payment_status, final_amount, created_at', { count: 'exact' }),
-        supabase.from('profiles').select('*', { count: 'exact', head: true }).eq('role', 'user'),
+        supabase
+          .from('profiles')
+          .select('*', { count: 'exact', head: true })
+          .eq('role', 'user')
+          .not('email', 'ilike', '%@deleted.local'),
         supabase.from('order_items').select('product_id, quantity, products:product_id (name, image_url, images)'),
         supabase.from('topup_requests').select('amount, created_at').eq('status', 'approved'),
         supabase.from('inventory_logs').select('qty_before, qty_after, products:product_id(price)').eq('type', 'IMPORT').gte('created_at', startOfMonthIso),
