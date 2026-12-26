@@ -19,6 +19,12 @@ import {
 } from 'lucide-react'
 import { Skeleton } from '@/components/ui/skeleton'
 import { formatCurrency } from '@/lib/utils'
+import {
+  filterSplitUsers,
+  isAdminSplitUser,
+  selectAllSplitRecipients,
+  type SplitRecipientItem,
+} from '@/lib/revenue-share-users'
 
 interface Category {
   id: string
@@ -106,11 +112,33 @@ export function RevenueShareClient({ products, categories, variants, users }: Pr
   const [sharingMethod, setSharingMethod] = useState<'equal' | 'percentage' | 'fixed'>('equal')
   
   // Recipient tag selection
-  const [selectedRecipients, setSelectedRecipients] = useState<{
-    user_id: string
-    percentage?: number
-    fixed_amount?: number
-  }[]>([])
+  const [selectedRecipients, setSelectedRecipients] = useState<SplitRecipientItem[]>([])
+  const [hideAdmin, setHideAdmin] = useState(true)
+
+  const visibleSplitUsers = filterSplitUsers(users, hideAdmin)
+  const adminSplitCount = users.filter(isAdminSplitUser).length
+  const allVisibleSplitSelected =
+    visibleSplitUsers.length > 0 &&
+    visibleSplitUsers.every((u) => selectedRecipients.some((r) => r.user_id === u.id))
+
+  const handleToggleHideAdmin = () => {
+    const next = !hideAdmin
+    setHideAdmin(next)
+    if (next) {
+      const adminIds = new Set(users.filter(isAdminSplitUser).map((u) => u.id))
+      setSelectedRecipients((prev) => prev.filter((r) => !adminIds.has(r.user_id)))
+    }
+  }
+
+  const handleSelectAllVisibleRecipients = () => {
+    if (allVisibleSplitSelected) {
+      setSelectedRecipients([])
+    } else {
+      setSelectedRecipients(
+        selectAllSplitRecipients(visibleSplitUsers, sharingMethod, selectedRecipients)
+      )
+    }
+  }
 
   // Fetch initial configs, roles, stats
   const initializeClientData = async () => {
@@ -726,26 +754,98 @@ export function RevenueShareClient({ products, categories, variants, users }: Pr
 
               {/* Recipient tag selector */}
               <div className="space-y-2 border-t pt-4">
-                <label className="text-xs font-bold text-slate-700">3. Chọn các thành viên chia tiền *</label>
-                <select
-                  value=""
-                  onChange={(e) => {
-                    const userId = e.target.value
-                    if (userId) {
-                      handleToggleUser(userId)
-                    }
-                  }}
-                  className="w-full bg-slate-50 border p-3 rounded-xl text-xs outline-none cursor-pointer"
-                >
-                  <option value="">-- Chọn thành viên từ danh sách để thêm --</option>
-                  {users
-                    .filter(u => !selectedRecipients.some(r => r.user_id === u.id))
-                    .map(u => (
-                      <option key={u.id} value={u.id}>
-                        👤 {u.full_name || 'Không tên'} ({u.email})
-                      </option>
-                    ))}
-                </select>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <label className="text-xs font-bold text-slate-700">3. Chọn các thành viên chia tiền *</label>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={handleSelectAllVisibleRecipients}
+                      disabled={visibleSplitUsers.length === 0}
+                      className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed ${
+                        allVisibleSplitSelected
+                          ? 'bg-slate-100 text-slate-700 border-slate-200 hover:bg-slate-200'
+                          : 'bg-emerald-50 text-emerald-700 border-emerald-200 hover:bg-emerald-100'
+                      }`}
+                    >
+                      {allVisibleSplitSelected ? 'Bỏ chọn hết' : 'Chọn tất cả'}
+                    </button>
+
+                    <button
+                      type="button"
+                      role="switch"
+                      aria-checked={hideAdmin}
+                      onClick={handleToggleHideAdmin}
+                      className={`inline-flex items-center gap-2 px-2.5 py-1 rounded-lg text-[11px] font-bold border transition-colors cursor-pointer ${
+                        hideAdmin
+                          ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                          : 'bg-slate-100 text-slate-600 border-slate-200 hover:bg-slate-200'
+                      }`}
+                      title={
+                        adminSplitCount > 0
+                          ? `Hiện có ${adminSplitCount} tài khoản Admin`
+                          : 'Không có tài khoản Admin'
+                      }
+                    >
+                      <span>Ẩn Admin</span>
+                      <span
+                        className={`relative inline-flex h-4 w-7 shrink-0 items-center rounded-full transition-colors ${
+                          hideAdmin ? 'bg-emerald-600' : 'bg-slate-300'
+                        }`}
+                      >
+                        <span
+                          className={`inline-block h-3 w-3 transform rounded-full bg-white shadow transition-transform ${
+                            hideAdmin ? 'translate-x-3.5' : 'translate-x-0.5'
+                          }`}
+                        />
+                      </span>
+                    </button>
+                  </div>
+                </div>
+
+                {/* Quick-select user chips */}
+                <div className="flex flex-wrap gap-2 p-3 rounded-xl bg-slate-50 border border-slate-200/80">
+                  {visibleSplitUsers.length === 0 ? (
+                    <span className="text-xs text-slate-400">
+                      Không có thành viên nào khả dụng.
+                    </span>
+                  ) : (
+                    visibleSplitUsers.map((u) => {
+                      const isSelected = selectedRecipients.some((r) => r.user_id === u.id)
+                      const isAdmin = isAdminSplitUser(u)
+                      return (
+                        <button
+                          key={u.id}
+                          type="button"
+                          onClick={() => handleToggleUser(u.id)}
+                          aria-pressed={isSelected}
+                          className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold border transition-all cursor-pointer ${
+                            isSelected
+                              ? 'bg-emerald-600 text-white border-emerald-600 shadow-2xs'
+                              : 'bg-white text-slate-700 border-slate-200 hover:border-emerald-400 hover:text-emerald-700'
+                          }`}
+                        >
+                          {isSelected ? (
+                            <Check className="h-3.5 w-3.5 shrink-0" />
+                          ) : (
+                            <Plus className="h-3.5 w-3.5 shrink-0" />
+                          )}
+                          <span>{u.full_name || u.email}</span>
+                          {isAdmin && (
+                            <span
+                              className={`text-[10px] px-1.5 py-0.5 rounded-full font-bold ${
+                                isSelected
+                                  ? 'bg-white/20 text-white'
+                                  : 'bg-amber-100 text-amber-700'
+                              }`}
+                            >
+                              Admin
+                            </span>
+                          )}
+                        </button>
+                      )
+                    })
+                  )}
+                </div>
               </div>
 
               {/* Recipients list */}

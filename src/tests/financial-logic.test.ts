@@ -1,4 +1,13 @@
 import { describe, it, expect } from 'vitest'
+import fs from 'node:fs'
+import path from 'node:path'
+import {
+  buildEqualPercentageAllocations,
+  filterSplitUsers,
+  isAdminSplitUser,
+  selectAllSplitRecipients,
+  type SplitSelectableUser,
+} from '@/lib/revenue-share-users'
 
 /**
  * Mirrors the exact integer allocation & validation invariants enforced by
@@ -96,5 +105,84 @@ describe('Financial Logic & Cost-Split Invariants', () => {
     const deduction = 4188
     const newBalance = initialBalance - deduction
     expect(newBalance).toBe(-3188)
+  })
+})
+
+describe('Revenue Share User Filtering & Quick-Select Helpers', () => {
+  const sampleUsers: SplitSelectableUser[] = [
+    { id: 'u1', full_name: 'Member A', email: 'a@test.com', role: 'user' },
+    { id: 'u2', full_name: 'Super Admin', email: 'admin@test.com', role: 'admin' },
+    { id: 'u3', full_name: 'Member B', email: 'b@test.com', role: 'user' },
+    { id: 'u4', full_name: 'Member C', email: 'c@test.com', role: null },
+  ]
+
+  it('hides admin accounts by default when hideAdmin is true and shows all when false', () => {
+    const hidden = filterSplitUsers(sampleUsers, true)
+    expect(hidden.map((u) => u.id)).toEqual(['u1', 'u3', 'u4'])
+    expect(hidden.some(isAdminSplitUser)).toBe(false)
+
+    const shown = filterSplitUsers(sampleUsers, false)
+    expect(shown.map((u) => u.id)).toEqual(['u1', 'u2', 'u3', 'u4'])
+  })
+
+  it('builds equal integer percentage allocations summing to 100', () => {
+    expect(buildEqualPercentageAllocations(0)).toEqual([])
+    expect(buildEqualPercentageAllocations(4)).toEqual([25, 25, 25, 25])
+    expect(buildEqualPercentageAllocations(3)).toEqual([34, 33, 33])
+    expect(buildEqualPercentageAllocations(3).reduce((a, b) => a + b, 0)).toBe(100)
+  })
+
+  it('selectAllSplitRecipients handles equal, percentage, and fixed modes cleanly', () => {
+    const nonAdmins = filterSplitUsers(sampleUsers, true)
+
+    expect(selectAllSplitRecipients(nonAdmins, 'equal', [])).toEqual([
+      { user_id: 'u1' },
+      { user_id: 'u3' },
+      { user_id: 'u4' },
+    ])
+
+    const pct = selectAllSplitRecipients(nonAdmins, 'percentage', [])
+    expect(pct).toEqual([
+      { user_id: 'u1', percentage: 34 },
+      { user_id: 'u3', percentage: 33 },
+      { user_id: 'u4', percentage: 33 },
+    ])
+    expect(pct.reduce((sum, r) => sum + (r.percentage || 0), 0)).toBe(100)
+
+    const fixed = selectAllSplitRecipients(nonAdmins, 'fixed', [
+      { user_id: 'u1', fixed_amount: 15000 },
+    ])
+    expect(fixed).toEqual([
+      { user_id: 'u1', fixed_amount: 15000 },
+      { user_id: 'u3', fixed_amount: undefined },
+      { user_id: 'u4', fixed_amount: undefined },
+    ])
+  })
+})
+
+describe('SQL Migration Safety (pg_safeupdate)', () => {
+  it('ensures every UPDATE and DELETE statement in 20261226_fix_direct_cost_split_where_clause.sql has a WHERE clause', () => {
+    const sqlPath = path.resolve(
+      process.cwd(),
+      'supabase/migrations/20261226_fix_direct_cost_split_where_clause.sql'
+    )
+    const sql = fs.readFileSync(sqlPath, 'utf8')
+    const statements = sql.split(';')
+    const offending: string[] = []
+
+    for (const stmt of statements) {
+      const cleaned = stmt.replace(/--.*$/gm, '').trim()
+      if (!cleaned) continue
+      const match = cleaned.match(/\b(UPDATE|DELETE\s+FROM)\s+([a-zA-Z0-9_.]+)/i)
+      if (!match) continue
+      if (/\bON\s+CONFLICT\b/i.test(cleaned) || /\bFOR\s+UPDATE\b/i.test(cleaned)) {
+        continue
+      }
+      if (!/\bWHERE\b/i.test(cleaned)) {
+        offending.push(cleaned.slice(0, 160))
+      }
+    }
+
+    expect(offending).toEqual([])
   })
 })

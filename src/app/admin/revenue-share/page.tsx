@@ -30,7 +30,7 @@ export default async function AdminRevenueSharePage() {
       .order('name', { ascending: true }),
     supabase
       .from('profiles')
-      .select('id, full_name, email')
+      .select('id, full_name, email, role')
       .not('email', 'ilike', '%@deleted.local')
       .order('full_name', { ascending: true }),
   ])

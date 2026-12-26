@@ -37,12 +37,15 @@ import { useRouter } from 'next/navigation'
 import Link from 'next/link'
 import { formatCurrency } from '@/lib/utils'
 import { ExpiryBadge } from '@/components/products/ExpiryBadge'
+import {
+  filterSplitUsers,
+  isAdminSplitUser,
+  selectAllSplitRecipients,
+  type SplitRecipientItem,
+  type SplitSelectableUser,
+} from '@/lib/revenue-share-users'
 
-interface User {
-  id: string
-  full_name: string | null
-  email: string
-}
+type User = SplitSelectableUser
 
 interface Props {
   initialProducts: Product[]
@@ -80,8 +83,53 @@ export function ProductList({ initialProducts, totalCount, currentPage, searchTe
   // Revenue Share State
   const [shareProducts, setShareProducts] = useState<Product[]>([])
   const [shareMethod, setShareMethod] = useState<'equal' | 'percentage' | 'fixed'>('equal')
-  const [shareRecipients, setShareRecipients] = useState<Array<{user_id: string, percentage?: number, fixed_amount?: number}>>([])
+  const [shareRecipients, setShareRecipients] = useState<SplitRecipientItem[]>([])
+  const [hideAdmin, setHideAdmin] = useState(true)
   const [shareLoading, setShareLoading] = useState(false)
+
+  const visibleShareUsers = filterSplitUsers(users, hideAdmin)
+  const adminShareCount = users.filter(isAdminSplitUser).length
+  const allVisibleShareSelected =
+    visibleShareUsers.length > 0 &&
+    visibleShareUsers.every((u) => shareRecipients.some((r) => r.user_id === u.id))
+
+  const handleToggleHideAdmin = () => {
+    const next = !hideAdmin
+    setHideAdmin(next)
+    if (next) {
+      const adminIds = new Set(users.filter(isAdminSplitUser).map((u) => u.id))
+      setShareRecipients((prev) => prev.filter((r) => !adminIds.has(r.user_id)))
+    }
+  }
+
+  const handleQuickToggleShareUser = (userId: string) => {
+    const exists = shareRecipients.some((r) => r.user_id === userId)
+    if (exists) {
+      setShareRecipients((prev) => prev.filter((r) => r.user_id !== userId))
+    } else {
+      setShareRecipients((prev) => [
+        ...prev,
+        {
+          user_id: userId,
+          percentage:
+            shareMethod === 'percentage'
+              ? Math.round(100 / (prev.length + 1))
+              : undefined,
+          fixed_amount: undefined,
+        },
+      ])
+    }
+  }
+
+  const handleSelectAllVisibleShareUsers = () => {
+    if (allVisibleShareSelected) {
+      setShareRecipients([])
+    } else {
+      setShareRecipients(
+        selectAllSplitRecipients(visibleShareUsers, shareMethod, shareRecipients)
+      )
+    }
+  }
 
   // Bulk Delete State
   const [selectedIds, setSelectedIds] = useState<string[]>([])
@@ -212,6 +260,7 @@ export function ProductList({ initialProducts, totalCount, currentPage, searchTe
       setShareProducts([])
       setShareRecipients([])
       setSelectedIds([])
+      router.refresh()
     } else {
       toast.error(res.error || 'Có lỗi xảy ra')
     }
@@ -504,14 +553,107 @@ export function ProductList({ initialProducts, totalCount, currentPage, searchTe
               </div>
 
               <div className="space-y-3">
-                <label className="text-sm font-medium text-slate-700">Người nhận tiền (Khấu trừ ví)</label>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <label className="text-sm font-medium text-slate-700">
+                    Người nhận tiền (Khấu trừ ví)
+                  </label>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={handleSelectAllVisibleShareUsers}
+                      disabled={visibleShareUsers.length === 0}
+                      className={`px-2.5 py-1 rounded-lg text-xs font-semibold border transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed ${
+                        allVisibleShareSelected
+                          ? 'bg-slate-100 text-slate-700 border-slate-200 hover:bg-slate-200'
+                          : 'bg-emerald-50 text-emerald-700 border-emerald-200 hover:bg-emerald-100'
+                      }`}
+                    >
+                      {allVisibleShareSelected ? 'Bỏ chọn hết' : 'Chọn tất cả'}
+                    </button>
+
+                    <button
+                      type="button"
+                      role="switch"
+                      aria-checked={hideAdmin}
+                      onClick={handleToggleHideAdmin}
+                      className={`inline-flex items-center gap-2 px-2.5 py-1 rounded-lg text-xs font-semibold border transition-colors cursor-pointer ${
+                        hideAdmin
+                          ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                          : 'bg-slate-100 text-slate-600 border-slate-200 hover:bg-slate-200'
+                      }`}
+                      title={
+                        adminShareCount > 0
+                          ? `Hiện có ${adminShareCount} tài khoản Admin`
+                          : 'Không có tài khoản Admin'
+                      }
+                    >
+                      <span>Ẩn Admin</span>
+                      <span
+                        className={`relative inline-flex h-4 w-7 shrink-0 items-center rounded-full transition-colors ${
+                          hideAdmin ? 'bg-emerald-600' : 'bg-slate-300'
+                        }`}
+                      >
+                        <span
+                          className={`inline-block h-3 w-3 transform rounded-full bg-white shadow transition-transform ${
+                            hideAdmin ? 'translate-x-3.5' : 'translate-x-0.5'
+                          }`}
+                        />
+                      </span>
+                    </button>
+                  </div>
+                </div>
+
+                {/* Quick-select user chips */}
+                <div className="flex flex-wrap gap-2 p-3 rounded-xl bg-slate-50 border border-slate-200/80">
+                  {visibleShareUsers.length === 0 ? (
+                    <span className="text-xs text-slate-400">
+                      Không có thành viên nào khả dụng.
+                    </span>
+                  ) : (
+                    visibleShareUsers.map((u) => {
+                      const isSelected = shareRecipients.some((r) => r.user_id === u.id)
+                      const isAdmin = isAdminSplitUser(u)
+                      return (
+                        <button
+                          key={u.id}
+                          type="button"
+                          onClick={() => handleQuickToggleShareUser(u.id)}
+                          aria-pressed={isSelected}
+                          className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold border transition-all cursor-pointer ${
+                            isSelected
+                              ? 'bg-emerald-600 text-white border-emerald-600 shadow-2xs'
+                              : 'bg-white text-slate-700 border-slate-200 hover:border-emerald-400 hover:text-emerald-700'
+                          }`}
+                        >
+                          {isSelected ? (
+                            <Check className="h-3.5 w-3.5 shrink-0" />
+                          ) : (
+                            <Plus className="h-3.5 w-3.5 shrink-0" />
+                          )}
+                          <span>{u.full_name || u.email}</span>
+                          {isAdmin && (
+                            <span
+                              className={`text-[10px] px-1.5 py-0.5 rounded-full font-bold ${
+                                isSelected
+                                  ? 'bg-white/20 text-white'
+                                  : 'bg-amber-100 text-amber-700'
+                              }`}
+                            >
+                              Admin
+                            </span>
+                          )}
+                        </button>
+                      )
+                    })
+                  )}
+                </div>
                 
                 {shareRecipients.map((recipient, idx) => {
                   const user = users.find(u => u.id === recipient.user_id)
                   const amount = calculateAmount(recipient)
                   
                   return (
-                    <div key={idx} className="flex items-center gap-3 bg-white p-3 rounded-xl border border-slate-200">
+                    <div key={recipient.user_id} className="flex items-center gap-3 bg-white p-3 rounded-xl border border-slate-200">
                       <div className="flex-1 font-medium text-sm">
                         {user?.full_name || user?.email}
                       </div>
@@ -578,26 +720,6 @@ export function ProductList({ initialProducts, totalCount, currentPage, searchTe
                     </div>
                   )
                 })}
-
-                <div className="mt-2">
-                  <Select key={shareRecipients.length} onValueChange={(val: string | null) => {
-                    if (val === null) return;
-                    if (!shareRecipients.find(r => r.user_id === val)) {
-                      setShareRecipients([...shareRecipients, { user_id: val }])
-                    }
-                  }}>
-                    <SelectTrigger className="w-full rounded-xl border-dashed bg-slate-50 border-slate-300 hover:border-emerald-400 transition-colors">
-                      <SelectValue placeholder="+ Thêm người nhận" />
-                    </SelectTrigger>
-                    <SelectContent className="max-h-60 rounded-xl">
-                      {users.map(u => (
-                        <SelectItem key={u.id} value={u.id} disabled={shareRecipients.some(r => r.user_id === u.id)}>
-                          {u.full_name || u.email}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                </div>
               </div>
             </div>
           )}

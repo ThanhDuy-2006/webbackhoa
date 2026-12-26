@@ -25,7 +25,7 @@ export default async function AdminProductsPage({
     CategoryService.getPaginatedCategories(1, 1000, ''), // Fetch all categories
     supabase
       .from('profiles')
-      .select('id, full_name, email')
+      .select('id, full_name, email, role')
       .not('email', 'ilike', '%@deleted.local')
       .order('full_name', { ascending: true })
   ])
